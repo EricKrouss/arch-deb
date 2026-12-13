@@ -12,6 +12,9 @@ use tempfile::NamedTempFile;
 const DESKTOP_ID: &str = "org.archdeb.Installer.desktop";
 const UPDATE_ID: &str = "org.archdeb.Update.desktop";
 const UPDATE_MIME: &str = "x-scheme-handler/arch-deb-update";
+const DOLPHIN_MENU: &str = "kio/servicemenus/org.archdeb.InstallDeb.desktop";
+const SYSTEM_EXECUTABLE: &str = "/usr/bin/arch-deb";
+const SYSTEM_DATA: &str = "/usr/share";
 const DEB_MIME: &str = "application/vnd.debian.binary-package";
 const DEB_ALIASES: &[&str] = &["application/x-deb", "application/x-debian-package"];
 const XDG_MIME: &str = "/usr/bin/xdg-mime";
@@ -20,18 +23,71 @@ const DESKTOP_DATABASE: &str = "/usr/bin/update-desktop-database";
 pub(crate) fn register(make_default: bool) -> Result<PathBuf> {
     let data = user_directory("XDG_DATA_HOME", ".local/share")?;
     let applications = data.join("applications");
-    let launcher = applications.join(DESKTOP_ID);
-    let service_menu = data.join("kio/servicemenus/org.archdeb.InstallDeb.desktop");
-    let executable = data.join("arch-deb/bin/arch-deb");
-    let desktop_executable = exec_argument(&executable)?;
+    let system = system_installation();
+    let launcher = if system {
+        // A source install may have left user entries that shadow the package.
+        remove_old_entries(&data)?;
+        Path::new(SYSTEM_DATA).join("applications").join(DESKTOP_ID)
+    } else {
+        let executable = user_executable(&data);
+        let mut this =
+            File::open(env::current_exe()?).context("open the Arch DEB Installer executable")?;
+        publish(&executable, 0o755, |file| {
+            io::copy(&mut this, file).map(|_| ())
+        })?;
+        install_entries(&data, &executable)?;
+        refresh_mime_cache(&applications)?;
+        applications.join(DESKTOP_ID)
+    };
+
+    if make_default {
+        set_default(&data)?;
+    }
+    let config = user_directory("XDG_CONFIG_HOME", ".config")?;
+    fs::create_dir_all(&config)?;
+    checked(
+        Command::new(XDG_MIME)
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_CONFIG_HOME", &config)
+            .args(["default", UPDATE_ID, UPDATE_MIME]),
+    )
+    .context("register the Visual Studio Code update link")?;
+    if let Err(error) =
+        crate::ubuntu::installed().and_then(|packages| crate::ubuntu_menu::sync(&packages))
+    {
+        eprintln!("Could not refresh Ubuntu application shortcuts. {error:#}");
+    }
+    Ok(launcher)
+}
+
+fn system_installation() -> bool {
+    Path::new(SYSTEM_EXECUTABLE).is_file()
+        && Path::new(SYSTEM_DATA)
+            .join("applications")
+            .join(DESKTOP_ID)
+            .is_file()
+}
+
+pub(crate) fn user_executable(data: &Path) -> PathBuf {
+    data.join("arch-deb/bin/arch-deb")
+}
+
+pub(crate) fn installed_executable(data: &Path) -> PathBuf {
+    if system_installation() {
+        PathBuf::from(SYSTEM_EXECUTABLE)
+    } else {
+        user_executable(data)
+    }
+}
+
+pub(crate) fn stage_package_entries(root: &Path) -> Result<()> {
+    install_entries(&root.join("usr/share"), Path::new(SYSTEM_EXECUTABLE))
+}
+
+fn desktop_entries(executable: &Path) -> Result<[(PathBuf, u32, String); 4]> {
+    let desktop_executable = exec_argument(executable)?;
     let command = format!("{desktop_executable} desktop %f");
     let mime_types = format!("{DEB_MIME};{};", DEB_ALIASES.join(";"));
-
-    let mut this =
-        File::open(env::current_exe()?).context("open the Arch DEB Installer executable")?;
-    publish(&executable, 0o755, |file| {
-        io::copy(&mut this, file).map(|_| ())
-    })?;
 
     let launcher_entry = format!(
         "[Desktop Entry]\n\
@@ -58,49 +114,51 @@ pub(crate) fn register(make_default: bool) -> Result<PathBuf> {
          Icon=system-software-install\n\
          Exec={command}\n"
     );
-    publish(&launcher, 0o644, |file| {
-        file.write_all(launcher_entry.as_bytes())
-    })?;
     let uninstall_entry = format!(
         "[Desktop Entry]\nType=Application\nName=Uninstall with Arch DEB Installer\nNoDisplay=true\n\
          Exec={desktop_executable} desktop --uninstall-native %u\nTerminal=false\n"
     );
-    publish(
-        &applications.join(crate::native_menu::HANDLER),
-        0o644,
-        |file| file.write_all(uninstall_entry.as_bytes()),
-    )?;
     let update_entry = format!(
         "[Desktop Entry]\nType=Application\nName=Arch DEB Update\nNoDisplay=true\n\
          Exec={desktop_executable} desktop --update-link %u\nTerminal=false\nMimeType={UPDATE_MIME};\n"
     );
-    publish(&applications.join(UPDATE_ID), 0o644, |file| {
-        file.write_all(update_entry.as_bytes())
-    })?;
     // Dolphin requires user-local service menus to be executable.
-    publish(&service_menu, 0o755, |file| {
-        file.write_all(context_entry.as_bytes())
-    })?;
+    let applications = Path::new("applications");
+    Ok([
+        (applications.join(DESKTOP_ID), 0o644, launcher_entry),
+        (
+            applications.join(crate::native_menu::HANDLER),
+            0o644,
+            uninstall_entry,
+        ),
+        (applications.join(UPDATE_ID), 0o644, update_entry),
+        (PathBuf::from(DOLPHIN_MENU), 0o755, context_entry),
+    ])
+}
 
-    refresh_mime_cache(&applications)?;
-    if make_default {
-        set_default(&data)?;
+fn install_entries(data: &Path, executable: &Path) -> Result<()> {
+    for (path, mode, entry) in desktop_entries(executable)? {
+        publish(&data.join(path), mode, |file| {
+            file.write_all(entry.as_bytes())
+        })?;
     }
-    let config = user_directory("XDG_CONFIG_HOME", ".config")?;
-    fs::create_dir_all(&config)?;
-    checked(
-        Command::new(XDG_MIME)
-            .env("XDG_DATA_HOME", &data)
-            .env("XDG_CONFIG_HOME", &config)
-            .args(["default", UPDATE_ID, UPDATE_MIME]),
-    )
-    .context("register the Visual Studio Code update link")?;
-    if let Err(error) =
-        crate::ubuntu::installed().and_then(|packages| crate::ubuntu_menu::sync(&packages))
-    {
-        eprintln!("Could not refresh Ubuntu application shortcuts. {error:#}");
+    Ok(())
+}
+
+fn remove_old_entries(data: &Path) -> Result<()> {
+    let mut changed = false;
+    for (relative_path, _, entry) in desktop_entries(&user_executable(data))? {
+        let path = data.join(relative_path);
+        // Preserve overrides that the user has edited or installed themselves.
+        if fs::read(&path).is_ok_and(|contents| contents == entry.as_bytes()) {
+            fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
+            changed = true;
+        }
     }
-    Ok(launcher)
+    if changed && data.join("applications").is_dir() {
+        refresh_mime_cache(&data.join("applications"))?;
+    }
+    Ok(())
 }
 
 pub(crate) fn refresh_mime_cache(applications: &Path) -> Result<()> {
@@ -226,4 +284,33 @@ fn checked(command: &mut Command) -> Result<String> {
         String::from_utf8_lossy(&output.stderr).trim()
     );
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pacman_entries_use_the_system_binary_and_migrate_unmodified_user_entries() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        stage_package_entries(root.path())?;
+        let system_data = root.path().join("usr/share");
+        for (path, mode, entry) in desktop_entries(Path::new(SYSTEM_EXECUTABLE))? {
+            let path = system_data.join(path);
+            assert!(entry.contains("Exec=/usr/bin/arch-deb desktop"));
+            assert_eq!(fs::read_to_string(&path)?, entry);
+            assert_eq!(fs::metadata(path)?.permissions().mode() & 0o777, mode);
+        }
+
+        let user_data = root.path().join("user-data");
+        install_entries(&user_data, &user_executable(&user_data))?;
+        let edited = user_data.join(DOLPHIN_MENU);
+        fs::write(&edited, "user override")?;
+        remove_old_entries(&user_data)?;
+        assert_eq!(fs::read_to_string(edited)?, "user override");
+        for id in [DESKTOP_ID, UPDATE_ID, crate::native_menu::HANDLER] {
+            assert!(!user_data.join("applications").join(id).exists());
+        }
+        Ok(())
+    }
 }

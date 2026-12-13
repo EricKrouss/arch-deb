@@ -11,7 +11,10 @@ use gtk::glib::{KeyFile, Uri, UriFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::desktop_install::{exec_argument, publish, refresh_mime_cache, user_directory};
+use crate::desktop_install::{
+    exec_argument, installed_executable, publish, refresh_mime_cache, user_directory,
+    user_executable,
+};
 use crate::ubuntu::{Package, valid_package_name};
 use crate::ubuntu_display::SessionPreference;
 use crate::ubuntu_launcher_icon::{self, LauncherIcon};
@@ -436,13 +439,15 @@ impl Target {
             .context("This Ubuntu application launcher is no longer managed by Arch DEB.")?;
         let keys = KeyFile::new();
         keys.load_from_data(&contents, gtk::glib::KeyFileFlags::NONE)?;
-        let executable = exec_argument(&data.join("arch-deb/bin/arch-deb"))?;
+        let executable = exec_argument(&installed_executable(data))?;
+        let old_executable = exec_argument(&user_executable(data))?;
+        let command = keys.value(UNINSTALL_ACTION, "Exec")?;
         ensure!(
             keys.string_list(GROUP, "Actions")?
                 .iter()
                 .any(|action| action == "Uninstall")
-                && keys.value(UNINSTALL_ACTION, "Exec")?.as_str()
-                    == self.uninstall_command(&executable),
+                && (command.as_str() == self.uninstall_command(&executable)
+                    || command.as_str() == self.uninstall_command(&old_executable)),
             "This Ubuntu application launcher no longer offers this uninstall action."
         );
         Ok(())
@@ -599,7 +604,7 @@ pub(crate) fn sync(packages: &[Package]) -> Result<()> {
 }
 
 fn sync_to(data: &Path, packages: &[Package], pending: &[Release]) -> Result<()> {
-    let binary = data.join("arch-deb/bin/arch-deb");
+    let binary = installed_executable(data);
     if !binary.is_file() {
         return Ok(());
     }
@@ -827,7 +832,7 @@ pub(crate) fn enable_app_link(package: &Package, entry: &str, scheme: &str) -> R
         .context("The installed Ubuntu app no longer offers this link type.")?;
     let data = user_directory("XDG_DATA_HOME", ".local/share")?;
     ensure!(
-        data.join("arch-deb/bin/arch-deb").is_file(),
+        installed_executable(&data).is_file(),
         "Register Arch DEB Installer for this desktop before enabling app links."
     );
     change_links(&data, &[], |approvals| {
@@ -867,7 +872,7 @@ fn current_link_handler<'a>(
 }
 
 fn sync_links(data: &Path, packages: &[Package], pending: &[Release]) -> Result<()> {
-    if !data.join("arch-deb/bin/arch-deb").is_file() {
+    if !installed_executable(data).is_file() {
         return Ok(());
     }
     change_links(data, pending, |approvals| {
@@ -910,7 +915,7 @@ fn change_links(
     pending: &[Release],
     change: impl FnOnce(&mut LinkApprovals),
 ) -> Result<()> {
-    let binary = data.join("arch-deb/bin/arch-deb");
+    let binary = installed_executable(data);
     fs::create_dir_all(data.join("arch-deb"))?;
     let lock = OpenOptions::new()
         .write(true)

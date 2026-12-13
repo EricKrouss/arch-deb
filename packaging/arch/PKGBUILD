@@ -1,0 +1,35 @@
+pkgname=arch-deb
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Install and manage Debian apps on Arch Linux with pacman or a shared Ubuntu compatibility environment'
+arch=('x86_64')
+url='https://github.com/EricKrouss/arch-deb'
+depends=('curl' 'desktop-file-utils' 'glib2' 'glibc' 'gnupg' 'gtk4' 'libgcc'
+         'openssl' 'pacman' 'polkit' 'xdg-utils' 'xz' 'zstd')
+makedepends=('cargo')
+optdepends=('podman: install and manage apps in the shared Ubuntu compatibility environment'
+            'bubblewrap: run Ubuntu apps with the Arch desktop and keychain'
+            'sudo: approve pacman transactions from the VS Code CLI')
+options=('!debug' '!lto')
+
+# From the tagged source checkout, run makepkg -D packaging/arch.
+build() {
+    cd "$startdir/../.."
+    export CARGO_TARGET_DIR="$srcdir/cargo-target"
+    export RUSTFLAGS='-C target-cpu=x86-64'
+    export CFLAGS='-march=x86-64 -mtune=generic -O2 -pipe'
+    cargo build --release --locked --features desktop
+}
+
+check() {
+    cd "$startdir/../.."
+    export CARGO_TARGET_DIR="$srcdir/cargo-target"
+    export RUSTFLAGS='-C target-cpu=x86-64'
+    export CFLAGS='-march=x86-64 -mtune=generic -O2 -pipe'
+    cargo test --release --locked --features desktop
+}
+
+package() {
+    install -Dm755 "$srcdir/cargo-target/release/arch-deb" "$pkgdir/usr/bin/arch-deb"
+    "$pkgdir/usr/bin/arch-deb" desktop-stage-package "$pkgdir"
+}

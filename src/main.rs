@@ -208,6 +208,10 @@ fn main() -> Result<()> {
             }
         }
         #[cfg(feature = "desktop")]
+        [stage, directory] if stage == "desktop-stage-package" => {
+            desktop_install::stage_package_entries(Path::new(directory))?;
+        }
+        #[cfg(feature = "desktop")]
         [register, rest @ ..] if register == "desktop-register" => {
             let make_default = match rest {
                 [] => false,

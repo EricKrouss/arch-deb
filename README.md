@@ -4,6 +4,21 @@ Install and manage Debian application packages on Arch Linux from a GTK desktop 
 
 ## Install Arch DEB
 
+### Install with pacman
+
+On up-to-date x86-64 Arch Linux, download the `.pkg.tar.zst` and `SHA256SUMS` from the [latest GitHub release](https://github.com/EricKrouss/arch-deb/releases/latest). From the download directory, verify and install the package:
+
+```sh
+sha256sum -c SHA256SUMS
+sudo pacman -U ./arch-deb-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+Substitute the filename from the release you downloaded. The package adds **Arch DEB Installer** to the applications menu, registers a `.deb` handler for **Open With**, and installs the Dolphin right-click action. Run `arch-deb desktop-register --default` as your regular desktop user to make it the double-click handler or migrate launchers from a previous source install. To update the installer, install the newer release package with `pacman -U`. To remove it, run `sudo pacman -R arch-deb`. Uninstall any managed apps you also want to remove through Arch DEB first.
+
+The GitHub release includes a SHA-256 checksum. Installation uses your pacman policy for unsigned local packages. Pacman resolves installer dependencies from your configured Arch repositories. [Pacman configuration](https://man.archlinux.org/man/pacman.conf.5)
+
+### Build from source
+
 Build from source on an up-to-date x86-64 Arch Linux or ARM64 Arch Linux ARM system. The desktop build requires GTK 4.14 or later. Install the tools below from your configured Arch repositories. If you already manage Rust with rustup, use your existing stable toolchain and omit the `rust` package.
 
 ```sh
@@ -14,7 +29,7 @@ cargo build --release --locked --features desktop
 ./target/release/arch-deb desktop-register --default
 ```
 
-Run the registration command as your regular desktop user. It copies the executable to `~/.local/share/arch-deb/bin/` (or the equivalent under `$XDG_DATA_HOME`), creates the application-menu entry, and adds **Install with Arch DEB Installer** to the Dolphin context menu for local `.deb` files. `--default` makes it the double-click handler. Omit that flag to leave your current file association in place. Rerun registration after rebuilding to update the installed copy.
+For a source install, run the registration command as your regular desktop user. It copies the executable to `~/.local/share/arch-deb/bin/` (or the equivalent under `$XDG_DATA_HOME`), creates the application-menu entry, and adds **Install with Arch DEB Installer** to the Dolphin context menu for local `.deb` files. `--default` makes it the double-click handler. Omit that flag to leave your current file association in place. Rerun registration after rebuilding to update the installed copy.
 
 Keep your desktop’s polkit authentication agent running so package transactions can prompt for approval. The first compatibility install offers to install rootless Podman from Arch Extra if needed. Rootless Podman requires subordinate UID and GID ranges for your desktop account. [Rootless Podman requirements](https://docs.podman.io/en/latest/markdown/podman.1.html#rootless-mode)
 
@@ -93,3 +108,5 @@ cargo test --locked --features desktop
 ```
 
 The [testing guide](docs/testing.md) documents opt-in Podman and graphical tests, including signed update fixtures, rollback, package configuration, and desktop activation. The [desktop guide](docs/desktop-guide.md) covers the installer’s full set of workflows.
+
+To rebuild the Arch package on x86-64, run `makepkg -D packaging/arch --check` as a regular user from the source checkout with its build and runtime dependencies installed. This uses the same `PKGBUILD` as the GitHub package. [makepkg manual](https://man.archlinux.org/man/makepkg.8)
