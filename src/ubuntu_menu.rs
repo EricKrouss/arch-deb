@@ -599,16 +599,15 @@ pub(crate) fn sync(packages: &[Package]) -> Result<()> {
         .into_iter()
         .map(|plan| plan.release)
         .collect();
-    sync_to(&data, packages, &pending)?;
+    sync_to(&data, packages, &pending, &installed_executable(&data))?;
     sync_links(&data, packages, &pending)
 }
 
-fn sync_to(data: &Path, packages: &[Package], pending: &[Release]) -> Result<()> {
-    let binary = installed_executable(data);
+fn sync_to(data: &Path, packages: &[Package], pending: &[Release], binary: &Path) -> Result<()> {
     if !binary.is_file() {
         return Ok(());
     }
-    let executable = exec_argument(&binary)?;
+    let executable = exec_argument(binary)?;
     let _lock = lock_inventory(data)?;
     let mut entries: Vec<_> = packages
         .iter()
@@ -1193,6 +1192,10 @@ fn owned(contents: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sync_to(data: &Path, packages: &[Package], pending: &[Release]) -> Result<()> {
+        super::sync_to(data, packages, pending, &user_executable(data))
+    }
     use gtk::gio::{
         DesktopAppInfo,
         prelude::{AppInfoExt, FileExt},
