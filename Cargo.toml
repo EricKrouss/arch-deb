@@ -1,0 +1,27 @@
+[package]
+name = "arch-deb"
+version = "0.1.0"
+edition = "2024"
+description = "Install Debian packages on Arch through pacman or an isolated Ubuntu environment"
+repository = "https://github.com/EricKrouss/arch-deb"
+
+[features]
+desktop = ["dep:gtk", "dep:libc", "dep:png", "dep:serde", "dep:serde_json", "dep:wayland-client", "dep:wayland-protocols", "dep:wl-proxy"]
+
+[dependencies]
+anyhow = "1.0"
+bzip2 = "0.6"
+flate2 = "1.1"
+gtk = { package = "gtk4", version = "0.10", features = ["v4_14"], optional = true }
+libc = { version = "0.2", optional = true }
+png = { version = "0.18", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"] }
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3"
+wayland-client = { version = "0.31", optional = true }
+wayland-protocols = { version = "0.32", features = ["client", "staging"], optional = true }
+wl-proxy = { version = "0.1.5", default-features = false, features = ["protocol-cursor_shape_v1", "protocol-fractional_scale_v1", "protocol-presentation_time", "protocol-text_input_unstable_v3", "protocol-viewporter", "protocol-xdg_activation_v1", "protocol-xdg_decoration_unstable_v1", "protocol-xdg_output_unstable_v1", "protocol-xdg_shell", "protocol-xdg_toplevel_icon_v1"], optional = true }
+xz2 = "0.1"
